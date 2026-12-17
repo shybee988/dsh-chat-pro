@@ -19,6 +19,8 @@ Push-Location $vendor
 try {
   git checkout $upstream
   git checkout -- .
+  # 清理上次构建留下、尚未纳入上游的源码，避免重复应用新增文件时冲突。
+  git clean -fd
   git apply $patch
   pnpm install
   $env:NODE_ENV = 'production'
@@ -30,4 +32,3 @@ try {
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 Copy-Item -Path (Join-Path $vendor 'dist') -Destination (Split-Path $dist -Parent) -Recurse -Force
 Write-Host "已同步到 $dist"
-

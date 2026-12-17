@@ -1,8 +1,7 @@
 diff --git a/rspack.config.ts b/rspack.config.ts
-index b236b4d..ffe5052 100644
 --- a/rspack.config.ts
 +++ b/rspack.config.ts
-@@ -25,7 +25,7 @@ type ConfigOptions = {
+@@ -25,7 +25,7 @@
  
  /** 创建构建配置，支持自定义 API 地址和开发服务器选项 */
  export const createConfig = ({
@@ -11,11 +10,597 @@ index b236b4d..ffe5052 100644
    devServer,
  }: ConfigOptions = {}): Configuration => ({
    mode: dev ? 'development' : 'production',
+diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
+--- a/src/components/chatInput/ChatInput.tsx
++++ b/src/components/chatInput/ChatInput.tsx
+@@ -28,6 +28,7 @@
+ import { showToast } from '../base/toastState.js'
+ import { ACCEPT, useUploads } from '../../services/attachments.js'
+ import { DraftAttachments } from './DraftAttachments.js'
++import { ModelPicker } from './ModelPicker.js'
+ import { useVoiceInput } from './useVoiceInput.js'
+ import { VoiceButton } from './VoiceButton.js'
+ import { Spectrum } from './Spectrum.js'
+@@ -228,6 +229,7 @@
+           </Tooltip>
+         </div>
+         <div className={styles.right}>
++          <ModelPicker />
+           <VoiceButton
+             status={voice.status}
+             disabled={!voice.available}
+diff --git a/src/components/chatInput/ModelPicker.module.css b/src/components/chatInput/ModelPicker.module.css
+new file mode 100644
+--- /dev/null
++++ b/src/components/chatInput/ModelPicker.module.css
+@@ -0,0 +1,26 @@
++.trigger { display: inline-flex; align-items: center; gap: 4px; max-width: 180px; height: 32px; padding: 0 9px; border: 0; border-radius: 16px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 13px; transition: background .15s, transform .12s; }
++.trigger:hover, .trigger.open { background: var(--fill-secondary); color: var(--text-primary); }
++.trigger:active { transform: scale(.97); }
++.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.arrow { display: inline-flex; flex: none; }
++.panel { position: fixed; z-index: 1000; width: 280px; max-width: calc(100vw - 16px); overflow-y: auto; box-sizing: border-box; padding: 8px; border: 1px solid var(--border-primary); border-radius: 14px; background: var(--bg-elevated); color: var(--text-primary); box-shadow: 0 10px 32px rgba(0,0,0,.16); transform-origin: bottom right; animation: model-pop .14s ease-out; }
++@keyframes model-pop { from { opacity: 0; transform: scale(.95) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
++.title { padding: 4px 8px 8px; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
++.empty { padding: 12px 8px; color: var(--text-tertiary); font-size: 13px; line-height: 1.6; }
++.list { display: flex; flex-direction: column; }
++.group { margin-bottom: 6px; }
++.groupName { padding: 6px 8px 4px; color: var(--text-tertiary); font-size: 11px; font-weight: 600; }
++.item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; font: inherit; }
++.item:hover, .item.active { background: var(--fill-secondary); }
++.itemText { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
++.itemName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
++.itemDescription { color: var(--text-tertiary); font-size: 11px; line-height: 1.35; }
++.check { display: inline-flex; flex: none; margin-left: 8px; color: var(--brand-primary); }
++.effort { margin-top: 4px; padding: 10px 8px 4px; border-top: 1px solid var(--border-primary); }
++.effortTitle { margin-bottom: 8px; color: var(--text-secondary); font-size: 12px; }
++.efforts { display: flex; flex-wrap: wrap; gap: 6px; }
++.effortChip { padding: 5px 12px; border: 1px solid var(--border-primary); border-radius: 14px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; }
++.effortChip:hover { background: var(--fill-secondary); }
++.effortActive { border-color: var(--brand-primary); background: var(--brand-secondary); color: var(--brand-primary); }
++.effortHint { margin-top: 8px; color: var(--text-tertiary); font-size: 11px; }
++@media (prefers-reduced-motion: reduce) { .trigger, .panel { animation: none; transition: none; } }
+diff --git a/src/components/chatInput/ModelPicker.tsx b/src/components/chatInput/ModelPicker.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/chatInput/ModelPicker.tsx
+@@ -0,0 +1,159 @@
++import clsx from 'clsx'
++import { useEffect, useState } from 'react'
++import { createPortal } from 'react-dom'
++import { useTranslate } from '../../i18n/index.js'
++import { setDshRoute, useSettings, type DshRoute } from '../../services/settings.js'
++import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
++import { IconCheckOutline16, IconChevronDownOutline14 } from '../base/icons.js'
++import styles from './ModelPicker.module.css'
++
++type CatalogModel = {
++  id: string
++  name: string
++  description?: string
++  reasoning?: {
++    defaultEffort?: string
++    efforts: { id: string; name: string; description?: string }[]
++  }
++}
++type Catalog = { groups: { provider: string; name: string; models: CatalogModel[] }[] }
++const WEBCHAT = 'webchat'
++
++/** DSH 的模型目录与思考档位由宿主提供；网页版保留为默认分组。 */
++export const ModelPicker = () => {
++  const t = useTranslate()
++  const route = useSettings((state) => state.route)
++  const thinking = useSettings((state) => state.thinking)
++  const [open, setOpen] = useState(false)
++  const [catalog, setCatalog] = useState<Catalog | null>(null)
++  const [failed, setFailed] = useState(false)
++  const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLButtonElement, HTMLDivElement>(
++    open,
++    { side: 'top', align: 'end', maxHeight: 380, minSpace: 220, offset: 8 }
++  )
++  useDismiss(open, [anchorRef, floatingRef], () => setOpen(false), { captureEscape: true })
++
++  useEffect(() => {
++    if (catalog !== null) {
++      return
++    }
++    let live = true
++    void fetch('/webchat/api/catalog')
++      .then((response) => {
++        if (!response.ok) {
++          throw new Error(`HTTP ${response.status}`)
++        }
++        return response.json() as Promise<Catalog>
++      })
++      .then((data) => {
++        if (live) {
++          setCatalog(data)
++          setFailed(false)
++        }
++      })
++      .catch(() => {
++        if (live) {
++          setFailed(true)
++        }
++      })
++    return () => {
++      live = false
++    }
++  }, [catalog])
++
++  const effective: DshRoute =
++    route ?? { provider: WEBCHAT, model: catalog?.groups.find((g) => g.provider === WEBCHAT)?.models[0]?.id ?? 'deepseek-flash' }
++  const groups = catalog?.groups ?? []
++  const group = groups.find((g) => g.provider === effective.provider)
++  const selectedModel = group?.models.find((m) => m.id === effective.model)
++  const label = selectedModel?.name ?? (effective.provider === WEBCHAT ? 'DeepSeek Flash' : effective.model)
++  const efforts = selectedModel?.reasoning?.efforts ?? []
++
++  return (
++    <>
++      <button
++        ref={anchorRef}
++        type="button"
++        className={clsx(styles.trigger, open && styles.open)}
++        aria-label={t('modelPicker')}
++        aria-haspopup="dialog"
++        aria-expanded={open}
++        title={label}
++        onClick={() => setOpen((value) => !value)}
++      >
++        <span className={styles.label}>{label}</span>
++        <span className={styles.arrow}><IconChevronDownOutline14 /></span>
++      </button>
++      {open
++        ? createPortal(
++            <div
++              ref={floatingRef}
++              className={styles.panel}
++              role="dialog"
++              aria-label={t('modelPicker')}
++              style={position === null ? { visibility: 'hidden' } : { top: position.top, left: position.left, right: position.right, maxHeight: position.maxHeight }}
++            >
++              <div className={styles.title}>{t('modelPicker')}</div>
++              {failed ? <div className={styles.empty}>{t('catalogFailed')}</div> : null}
++              {!failed && catalog === null ? <div className={styles.empty}>{t('loading')}</div> : null}
++              <div className={styles.list}>
++                {groups.map((g) => (
++                  <div className={styles.group} key={g.provider}>
++                    <div className={styles.groupName}>{g.name}</div>
++                    {g.models.map((model) => {
++                      const active = g.provider === effective.provider && model.id === effective.model
++                      const oldEffort = effective.effort
++                      const effort = oldEffort !== undefined && model.reasoning?.efforts.some((e) => e.id === oldEffort)
++                        ? oldEffort
++                        : model.reasoning?.defaultEffort
++                      return (
++                        <button
++                          type="button"
++                          className={clsx(styles.item, active && styles.active)}
++                          key={model.id}
++                          onClick={() => {
++                            setDshRoute({ provider: g.provider, model: model.id, ...(effort === undefined ? {} : { effort }) })
++                            setOpen(false)
++                          }}
++                        >
++                          <span className={styles.itemText}>
++                            <span className={styles.itemName}>{model.name}</span>
++                            {model.description === undefined ? null : <span className={styles.itemDescription}>{model.description}</span>}
++                          </span>
++                          {active ? <span className={styles.check}><IconCheckOutline16 /></span> : null}
++                        </button>
++                      )
++                    })}
++                  </div>
++                ))}
++              </div>
++              {efforts.length > 0 ? (
++                <div className={styles.effort}>
++                  <div className={styles.effortTitle}>{t('reasoningEffort')}</div>
++                  <div className={styles.efforts}>
++                    {efforts.map((effort) => {
++                      const active = effective.effort === effort.id
++                      return (
++                        <button
++                          type="button"
++                          key={effort.id}
++                          className={clsx(styles.effortChip, active && styles.effortActive)}
++                          title={effort.description}
++                          aria-pressed={active}
++                          onClick={() => setDshRoute({ ...effective, effort: effort.id })}
++                        >
++                          {effort.name}
++                        </button>
++                      )
++                    })}
++                  </div>
++                  {thinking ? null : <div className={styles.effortHint}>{t('reasoningOffHint')}</div>}
++                </div>
++              ) : null}
++            </div>,
++            document.body
++          )
++        : null}
++    </>
++  )
++}
+diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
+--- a/src/components/messages/UserMessage.module.css
++++ b/src/components/messages/UserMessage.module.css
+@@ -102,3 +102,65 @@
+   gap: 8px;
+   margin: 6px 10px 10px;
+ }
++
++.editAttachments {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  margin: 0 10px 6px;
++  padding: 6px 8px;
++  border-radius: 10px;
++  background-color: var(--dsw-alias-bg-skeleton);
++}
++
++.editAttachment {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  min-width: 0;
++  font-size: 12px;
++  line-height: 20px;
++  color: var(--dsw-alias-label-secondary);
++}
++
++.editAttachmentNew {
++  color: var(--dsw-alias-label-primary);
++}
++
++.editAttachmentName {
++  overflow: hidden;
++  min-width: 0;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.editAttachmentActions {
++  display: flex;
++  flex: none;
++  align-items: center;
++  gap: 8px;
++}
++
++.editAttachmentAction,
++.editAttachmentAdd {
++  flex: none;
++  padding: 0;
++  border: none;
++  font: inherit;
++  color: var(--dsw-alias-brand-primary);
++  background: transparent;
++  cursor: pointer;
++}
++
++.editAttachmentAction:disabled,
++.editAttachmentActionDisabled {
++  opacity: 0.5;
++  cursor: default;
++}
++
++.editAttachmentAdd {
++  align-self: flex-start;
++  font-size: 12px;
++  line-height: 20px;
++}
+diff --git a/src/components/messages/UserMessage.tsx b/src/components/messages/UserMessage.tsx
+--- a/src/components/messages/UserMessage.tsx
++++ b/src/components/messages/UserMessage.tsx
+@@ -3,11 +3,22 @@
+ import { memo, useLayoutEffect, useRef, useState } from 'react'
+ import { useIsMobile } from '../../app/viewport.js'
+ import { IconEditOutline16 } from '../base/icons.js'
+-import { editMessage, retryUpload } from '../../services/chat/store.js'
++import {
++  editMessage,
++  editMessageWithAttachments,
++  retryUpload,
++} from '../../services/chat/store.js'
++import {
++  AttachmentEditError,
++  type AttachmentEditAddition,
++} from '../../services/chat/attachment-edit.js'
++import { ACCEPT, validateFiles } from '../../services/attachments.js'
+ import { stopReadAloud } from '../../services/speech/readAloud.js'
+ import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
++import { createId } from '../../utils/id.js'
+ import { Button } from '../base/Button.js'
+ import { IconButton } from '../base/IconButton.js'
++import { showToast } from '../base/toastState.js'
+ import { ensureApiKey } from '../settings/settingsDialogState.js'
+ import {
+   BranchSwitcher,
+@@ -41,9 +52,16 @@
+   const t = useTranslate()
+   const [editing, setEditing] = useState(false)
+   const [draft, setDraft] = useState(message.content)
++  const [baseFiles, setBaseFiles] = useState<UserMessageType['files']>([])
++  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set())
++  const [additions, setAdditions] = useState<AttachmentEditAddition[]>([])
++  const [submitting, setSubmitting] = useState(false)
+   const textareaRef = useRef<HTMLTextAreaElement>(null)
+   const isMobile = useIsMobile()
+-  const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
++  const visibleBaseFiles = baseFiles.filter((file) => !removedIds.has(file.id))
++  const hasAttachmentChange = removedIds.size > 0 || additions.length > 0
++  const canSend =
++    !busy && !submitting && (draft.trim() !== '' || visibleBaseFiles.length + additions.length > 0)
+ 
+   useLayoutEffect(() => {
+     const textarea = textareaRef.current
+@@ -53,16 +71,101 @@
+     }
+   }, [editing, draft])
+ 
+-  const sendEdit = () => {
+-    if (canSend && ensureApiKey() && editMessage(sessionId, message.id, draft.trim())) {
++  const startEditing = () => {
++    if (busy) {
++      return
++    }
++    setDraft(message.content)
++    // 快照用于提交前核对；编辑过程中若原消息附件变了，旧快照不能覆盖新数据。
++    setBaseFiles(message.files.map((file) => ({ ...file })))
++    setRemovedIds(new Set())
++    setAdditions([])
++    setEditing(true)
++  }
++
++  const cancelEdit = () => {
++    if (submitting) {
++      return
++    }
++    setEditing(false)
++    setBaseFiles([])
++    setRemovedIds(new Set())
++    setAdditions([])
++  }
++
++  const sendEdit = async () => {
++    if (!canSend || !ensureApiKey()) {
++      return
++    }
++    if (!hasAttachmentChange) {
++      if (!editMessage(sessionId, message.id, draft.trim())) {
++        return
++      }
+       stopReadAloud()
+       setEditing(false)
++      return
++    }
++    setSubmitting(true)
++    try {
++      const ok = await editMessageWithAttachments(
++        sessionId,
++        message.id,
++        draft.trim(),
++        baseFiles,
++        visibleBaseFiles.map((file) => file.id),
++        additions
++      )
++      if (ok) {
++        stopReadAloud()
++        setEditing(false)
++        setBaseFiles([])
++        setRemovedIds(new Set())
++        setAdditions([])
++      }
++    } catch (error) {
++      const key =
++        error instanceof AttachmentEditError && error.code === 'conflict'
++          ? 'editAttachmentConflict'
++          : error instanceof AttachmentEditError && error.code === 'upload'
++            ? 'editAttachmentUploadFailed'
++            : 'editAttachmentFailed'
++      showToast({ type: 'error', key })
++    } finally {
++      setSubmitting(false)
+     }
+   }
+ 
++  const addFiles = (files: File[]) => {
++    if (files.length === 0) {
++      return
++    }
++    const error = validateFiles(files, visibleBaseFiles.length + additions.length)
++    if (error) {
++      showToast({ ...error, type: 'error' })
++      return
++    }
++    setAdditions((current) => [
++      ...current,
++      ...files.map((file) => ({ id: createId(), file })),
++    ])
++  }
++
++  const replaceFile = (fileId: string, file: File | undefined) => {
++    if (!file) {
++      return
++    }
++    const error = validateFiles([file], visibleBaseFiles.length - 1 + additions.length)
++    if (error) {
++      showToast({ ...error, type: 'error' })
++      return
++    }
++    setRemovedIds((current) => new Set(current).add(fileId))
++    setAdditions((current) => [...current, { id: createId(), file }])
++  }
++
+   return (
+     <div className={clsx(styles.container, isFirst && styles.isFirst)}>
+-      {message.files.length > 0 ? (
++      {!editing && message.files.length > 0 ? (
+         <div
+           className={clsx(
+             styles.files,
+@@ -87,25 +190,108 @@
+             autoFocus
+             rows={1}
+             value={draft}
+-            disabled={busy}
++            disabled={busy || submitting}
+             onChange={(event) => setDraft(event.target.value)}
+             onKeyDown={(event) => {
+               if (event.nativeEvent.isComposing) {
+                 return
+               }
+               if (event.key === 'Escape') {
+-                setEditing(false)
++                cancelEdit()
+               } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
+                 event.preventDefault()
+-                sendEdit()
++                void sendEdit()
+               }
+             }}
+           />
++          {(baseFiles.length > 0 || additions.length > 0 || hasAttachmentChange) && (
++            <div className={styles.editAttachments}>
++              {visibleBaseFiles.map((file) => (
++                <div key={file.id} className={styles.editAttachment}>
++                  <span className={styles.editAttachmentName} title={file.name}>
++                    {file.name}
++                  </span>
++                  <span className={styles.editAttachmentActions}>
++                    <button
++                      type="button"
++                      className={styles.editAttachmentAction}
++                      disabled={submitting}
++                      onClick={() =>
++                        setRemovedIds((current) => new Set(current).add(file.id))
++                      }
++                    >
++                      {t('editAttachmentRemove')}
++                    </button>
++                    <label
++                      className={clsx(
++                        styles.editAttachmentAction,
++                        submitting && styles.editAttachmentActionDisabled
++                      )}
++                    >
++                      {t('editAttachmentReplace')}
++                      <input
++                        type="file"
++                        accept={ACCEPT}
++                        hidden
++                        disabled={submitting}
++                        onChange={(event) => {
++                          const input = event.currentTarget
++                          const nextFile = input.files?.[0]
++                          input.value = ''
++                          replaceFile(file.id, nextFile)
++                        }}
++                      />
++                    </label>
++                  </span>
++                </div>
++              ))}
++              {additions.map((addition) => (
++                <div key={addition.id} className={clsx(styles.editAttachment, styles.editAttachmentNew)}>
++                  <span className={styles.editAttachmentName} title={addition.file.name}>
++                    {addition.file.name}
++                  </span>
++                  <button
++                    type="button"
++                    className={styles.editAttachmentAction}
++                    disabled={submitting}
++                    onClick={() =>
++                      setAdditions((current) =>
++                        current.filter((item) => item.id !== addition.id)
++                      )
++                    }
++                  >
++                    {t('editAttachmentRemove')}
++                  </button>
++                </div>
++              ))}
++              <label
++                className={clsx(
++                  styles.editAttachmentAdd,
++                  submitting && styles.editAttachmentActionDisabled
++                )}
++              >
++                {t('editAttachmentAdd')}
++                <input
++                  type="file"
++                  accept={ACCEPT}
++                  multiple
++                  hidden
++                  disabled={submitting}
++                  onChange={(event) => {
++                    const input = event.currentTarget
++                    const files = Array.from(input.files ?? [])
++                    input.value = ''
++                    addFiles(files)
++                  }}
++                />
++              </label>
++            </div>
++          )}
+           <div className={styles.editorActions}>
+-            <Button size="s" variant="outlined" onClick={() => setEditing(false)}>
++            <Button size="s" variant="outlined" disabled={submitting} onClick={cancelEdit}>
+               {t('cancel')}
+             </Button>
+-            <Button size="s" disabled={!canSend} onClick={sendEdit}>
++            <Button size="s" disabled={!canSend} onClick={() => void sendEdit()}>
+               {t('send')}
+             </Button>
+           </div>
+@@ -121,10 +307,7 @@
+                 tooltip={t('editMessage')}
+                 tooltipPlacement="bottom"
+                 disabled={busy}
+-                onClick={() => {
+-                  setDraft(message.content)
+-                  setEditing(true)
+-                }}
++                onClick={startEditing}
+               />
+             </div>
+             <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..643453b 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
-@@ -103,7 +103,6 @@ const SettingsContent = () => {
+@@ -15,7 +15,6 @@
+   exportHistory,
+   importHistory,
+ } from '../../services/chat/backup.js'
+-import { useIsMobile } from '../../app/viewport.js'
+ import { useChatStore } from '../../services/chat/store.js'
+ import { regionCodes, getRegionName, provinces } from '../../services/location.js'
+ import {
+@@ -32,7 +31,6 @@
+ import { Modal } from '../base/Modal.js'
+ import { Select } from '../base/Select.js'
+ import { showToast } from '../base/toastState.js'
+-import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
+ import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
+ import styles from './Settings.module.css'
+ 
+@@ -56,11 +54,8 @@
+ 
+ const SettingsContent = () => {
+   const t = useTranslate()
+-  const isMobile = useIsMobile()
+   // 打开时按调用方指定的分组选中，之后在弹窗内切换
+   const [section, setSection] = useState(() => useSettingsDialog.getState().section)
+-  // 切换分组不丢失正在输入的 API Key 与导入状态
+-  const apiKeyEditor = useApiKeyEditor()
+   const historyImport = useHistoryImport()
+   const historyDelete = useHistoryDelete()
+   const replacingHistory = useChatStore((state) => state.importingHistory)
+@@ -103,7 +98,6 @@
              </>
            ) : (
              <>
@@ -23,7 +608,7 @@ index a74b591..643453b 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -121,7 +120,6 @@ const SettingsContent = () => {
+@@ -121,7 +115,6 @@
                    </Button>
                  }
                />
@@ -32,10 +617,9 @@ index a74b591..643453b 100644
            )}
          </div>
 diff --git a/src/components/sider/Sider.tsx b/src/components/sider/Sider.tsx
-index 2f3cf56..e756b54 100644
 --- a/src/components/sider/Sider.tsx
 +++ b/src/components/sider/Sider.tsx
-@@ -52,7 +52,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+@@ -52,7 +52,7 @@
    return (
      <div className={clsx(styles.sider, mobile && styles.mobile)}>
        <div className={styles.top}>
@@ -45,33 +629,66 @@ index 2f3cf56..e756b54 100644
            size="m"
            icon={<IconPanelLeftOutline16 />}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..06b00d7 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
-@@ -14,7 +14,7 @@ export const en = {
+@@ -14,7 +14,12 @@
      'Chats or attachments have not been saved locally. Retry before closing this page.',
    sessionDeleteFailed: 'Unable to delete this chat. Please try again.',
    settings: 'Settings',
 -  appName: 'API usage demo',
++  modelPicker: 'Switch model',
++  reasoningEffort: 'Reasoning effort',
++  reasoningOffHint: 'DeepThink is off, so effort does not apply',
++  catalogFailed: 'Could not load models. Check the providers configured in DSH.',
++  loading: 'Loading…',
 +  appName: 'deepseek',
    deleteSessionModalContentTitle: 'Delete chat?',
    deleteSessionWithFilesDescription:
      'This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?',
+@@ -32,6 +37,12 @@
+   copyFailed: 'Copy failed. Please long-press or select the text to copy.',
+   send: 'Send',
+   editMessage: 'Edit message',
++  editAttachmentRemove: 'Remove attachment',
++  editAttachmentReplace: 'Replace attachment',
++  editAttachmentAdd: 'Add attachment',
++  editAttachmentConflict: 'The message attachments changed. Nothing was saved; reopen the editor.',
++  editAttachmentUploadFailed: 'Attachment upload failed. Nothing was saved; please try again.',
++  editAttachmentFailed: 'Your attachment change was not saved. Please try again.',
+   regenerate: 'Regenerate',
+   continueGenerating: 'Continue',
+   changeApiKey: 'Change API Key',
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..35da16d 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
-@@ -11,7 +11,7 @@ export const zh = {
+@@ -11,7 +11,12 @@
    sessionSaveFailed: '对话或附件尚未保存到本机，关闭页面可能丢失，请重试',
    sessionDeleteFailed: '删除对话失败，请重试',
    settings: '设置',
 -  appName: 'API 使用 demo',
++  modelPicker: '切换模型',
++  reasoningEffort: '思考档位',
++  reasoningOffHint: '深度思考已关闭，不会使用档位',
++  catalogFailed: '读取模型列表失败，请检查 DSH 的供应商配置',
++  loading: '加载中…',
 +  appName: 'deepseek',
    deleteSessionModalContentTitle: '永久删除对话',
    deleteSessionWithFilesDescription: '删除后，该对话及其中上传的文件将不可恢复。确认删除吗？',
    cancel: '取消',
+@@ -28,6 +33,12 @@
+   copyFailed: '复制失败，请长按或选中文本后复制',
+   send: '发送',
+   editMessage: '编辑消息',
++  editAttachmentRemove: '移除附件',
++  editAttachmentReplace: '替换附件',
++  editAttachmentAdd: '添加附件',
++  editAttachmentConflict: '原消息附件已发生变化，修改未提交，请重新编辑',
++  editAttachmentUploadFailed: '附件上传失败，修改未提交，请重试',
++  editAttachmentFailed: '附件修改未提交，请重试',
+   regenerate: '重新生成',
+   continueGenerating: '继续生成',
+   changeApiKey: '更换 API Key',
 diff --git a/src/index.html b/src/index.html
-index 91df5f9..0a812a9 100644
 --- a/src/index.html
 +++ b/src/index.html
 @@ -4,7 +4,7 @@
@@ -83,11 +700,369 @@ index 91df5f9..0a812a9 100644
    </head>
    <body>
      <div id="root"></div>
+diff --git a/src/services/api/types.ts b/src/services/api/types.ts
+--- a/src/services/api/types.ts
++++ b/src/services/api/types.ts
+@@ -4,7 +4,7 @@
+  * 声明 deepseek_web_search / deepseek_read_url 或设置 safety_check.level 为 high 时进入扩展模式。
+  */
+ 
+-export type ChatModel = 'deepseek-flash' | 'deepseek-v4-pro'
++export type ChatModel = string
+ 
+ // ---------- 响应：内容块 ----------
+ 
+@@ -180,6 +180,8 @@
+   tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
+   safety_check: { level: 'high' }
+   title?: { enabled: boolean }
++  /** DSH 模型路由；不传时仍走 DeepSeek 网页版。 */
++  dsh?: { provider: string; model: string; effort?: string }
+ }
+ 
+ // ---------- 响应：流式事件 ----------
+diff --git a/src/services/chat/attachment-edit.ts b/src/services/chat/attachment-edit.ts
+new file mode 100644
+--- /dev/null
++++ b/src/services/chat/attachment-edit.ts
+@@ -0,0 +1,148 @@
++import type { DshRoute } from '../settings.js'
++import type { FileAttachment } from './types.js'
++
++/** 宿主返回的写回方案；页面只负责核对与执行，不自行决定保留/移除/新增。 */
++export type AttachmentEditPlan = {
++  version: 1
++  sessionId: string
++  messageId: string
++  baseFileIds: string[]
++  keepFileIds: string[]
++  addFileIds: string[]
++  fileIds: string[]
++  newMessageId: string
++  newReplyId: string
++  createdAt: number
++}
++
++export type AttachmentEditResponse =
++  | { ok: true; apply: false }
++  | { ok: true; apply: true; plan: AttachmentEditPlan }
++
++export type AttachmentEditAddition = { id: string; file: File }
++
++export class AttachmentEditError extends Error {
++  constructor(
++    readonly code: 'plan' | 'conflict' | 'upload' | 'storage',
++    message: string = code
++  ) {
++    super(message)
++    this.name = 'AttachmentEditError'
++  }
++}
++
++export const sameAttachments = (a: readonly FileAttachment[], b: readonly FileAttachment[]) =>
++  a.length === b.length &&
++  a.every((file, index) => {
++    const other = b[index]
++    return (
++      other !== undefined &&
++      file.id === other.id &&
++      file.serverId === other.serverId &&
++      file.name === other.name &&
++      file.size === other.size &&
++      file.isImage === other.isImage &&
++      file.mimeType === other.mimeType
++    )
++  })
++
++export const requestAttachmentEditPlan = async (input: {
++  sessionId: string
++  messageId: string
++  baseFileIds: string[]
++  keepFileIds: string[]
++  addFileIds: string[]
++  route: DshRoute | null
++}): Promise<AttachmentEditResponse> => {
++  let response: Response
++  try {
++    response = await fetch('/webchat/api/edit/plan', {
++      method: 'POST',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify(input),
++    })
++  } catch {
++    throw new AttachmentEditError('plan', '编辑校验请求失败')
++  }
++  if (!response.ok) {
++    throw new AttachmentEditError('plan', `编辑校验未通过（${response.status}）`)
++  }
++  let value: unknown
++  try {
++    value = await response.json()
++  } catch {
++    throw new AttachmentEditError('plan', '编辑校验返回了无法解析的结果')
++  }
++  if (value === null || typeof value !== 'object') {
++    throw new AttachmentEditError('plan', '编辑校验没有返回方案')
++  }
++  const result = value as Partial<AttachmentEditResponse> & { ok?: boolean; error?: string }
++  if (result.ok !== true) {
++    throw new AttachmentEditError('plan', result.error ?? '编辑校验未通过')
++  }
++  if (result.apply === false) {
++    return { ok: true, apply: false }
++  }
++  if (result.apply === true && result.plan !== undefined) {
++    return { ok: true, apply: true, plan: result.plan }
++  }
++  throw new AttachmentEditError('plan', '编辑校验返回了不完整的方案')
++}
++
++const isStringList = (value: unknown): value is string[] =>
++  Array.isArray(value) && value.every((id) => typeof id === 'string' && id.length > 0) &&
++  new Set(value).size === value.length
++
++/** 页面代理只核对宿主方案是否自洽、是否对应当前附件快照，不据此推导替换结果。 */
++export const isApplicablePlan = (
++  plan: AttachmentEditPlan | null | undefined,
++  expected: {
++    sessionId: string
++    messageId: string
++    baseFileIds: readonly string[]
++    addFileIds: readonly string[]
++  }
++): plan is AttachmentEditPlan => {
++  if (plan === null || plan === undefined || typeof plan !== 'object' || plan.version !== 1) {
++    return false
++  }
++  if (plan.sessionId !== expected.sessionId || plan.messageId !== expected.messageId) {
++    return false
++  }
++  if (
++    !isStringList(plan.baseFileIds) ||
++    !isStringList(plan.keepFileIds) ||
++    !isStringList(plan.addFileIds) ||
++    !isStringList(plan.fileIds)
++  ) {
++    return false
++  }
++  const base = expected.baseFileIds
++  if (plan.baseFileIds.length !== base.length || plan.baseFileIds.some((id, i) => id !== base[i])) {
++    return false
++  }
++  if (plan.addFileIds.length !== expected.addFileIds.length) {
++    return false
++  }
++  if (new Set(expected.addFileIds).size !== expected.addFileIds.length) {
++    return false
++  }
++  const baseSet = new Set(base)
++  const kept = new Set(plan.keepFileIds)
++  if (plan.keepFileIds.some((id) => !baseSet.has(id))) {
++    return false
++  }
++  if (plan.addFileIds.some((id, i) => id !== expected.addFileIds[i] || baseSet.has(id))) {
++    return false
++  }
++  const expectedFiles = [...base.filter((id) => kept.has(id)), ...plan.addFileIds]
++  if (plan.fileIds.length !== expectedFiles.length || plan.fileIds.some((id, i) => id !== expectedFiles[i])) {
++    return false
++  }
++  return (
++    typeof plan.newMessageId === 'string' && plan.newMessageId.length > 0 &&
++    typeof plan.newReplyId === 'string' && plan.newReplyId.length > 0 &&
++    plan.newMessageId !== plan.newReplyId &&
++    typeof plan.createdAt === 'number' && Number.isFinite(plan.createdAt)
++  )
++}
+diff --git a/src/services/chat/db.ts b/src/services/chat/db.ts
+--- a/src/services/chat/db.ts
++++ b/src/services/chat/db.ts
+@@ -1,5 +1,19 @@
+ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+-import { toSessionSummary, type Session, type SessionSummary } from './types.js'
++import { appendBranch, getVisibleMessages } from './branches.js'
++import {
++  AttachmentEditError,
++  isApplicablePlan,
++  sameAttachments,
++  type AttachmentEditPlan,
++} from './attachment-edit.js'
++import {
++  toSessionSummary,
++  type AssistantMessage,
++  type FileAttachment,
++  type Session,
++  type SessionSummary,
++  type UserMessage,
++} from './types.js'
+ 
+ /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
+ const DB_VERSION = 11
+@@ -101,6 +115,114 @@
+   ])
+ }
+ 
++export type AttachmentEditCommit = {
++  plan: AttachmentEditPlan
++  /** 开始编辑时的旧附件快照，用来发现别的页面或操作已经改过原消息。 */
++  expectedFiles: FileAttachment[]
++  content: string
++  /** 新附件的原件；只写这些新记录，不覆盖旧记录。 */
++  newFiles: StoredFile[]
++  /** 新附件的元数据与官方上传拿到的 serverId。 */
++  newAttachments: FileAttachment[]
++  reply: AssistantMessage
++}
++
++/**
++ * 一次读写事务写完新文件、新消息版本和会话摘要。
++ * 进入事务后先核对原消息附件仍等于开始编辑时的快照；任何校验失败都在写入前中止事务，旧数据不变。
++ */
++export const commitAttachmentEdit = async (commit: AttachmentEditCommit): Promise<Session> => {
++  const { plan } = commit
++  const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
++  try {
++    const sessions = tx.objectStore('sessions')
++    const stored = await sessions.get(plan.sessionId)
++    if (stored === undefined) {
++      throw new AttachmentEditError('conflict', '原会话已不存在')
++    }
++    const path = getVisibleMessages(stored)
++    const index = path.findIndex((message) => message.id === plan.messageId)
++    const previous = path[index]
++    if (previous?.role !== 'user') {
++      throw new AttachmentEditError('conflict', '原消息已不在当前分支')
++    }
++    if (
++      !sameAttachments(commit.expectedFiles, previous.files) ||
++      !isApplicablePlan(plan, {
++        sessionId: stored.id,
++        messageId: previous.id,
++        baseFileIds: previous.files.map((file) => file.id),
++        addFileIds: plan.addFileIds,
++      })
++    ) {
++      throw new AttachmentEditError('conflict', '原消息附件已变化')
++    }
++    const content = commit.content.trim()
++    if (content === '' && plan.fileIds.length === 0) {
++      throw new AttachmentEditError('plan', '编辑后的消息没有内容')
++    }
++    if (stored.messages.some((message) => message.id === plan.newMessageId || message.id === plan.newReplyId)) {
++      throw new AttachmentEditError('conflict', '新版本标识已被占用')
++    }
++    if (commit.reply.id !== plan.newReplyId || commit.reply.role !== 'assistant') {
++      throw new AttachmentEditError('plan', '回复与写回方案不一致')
++    }
++    if (commit.newFiles.length !== plan.addFileIds.length || commit.newAttachments.length !== plan.addFileIds.length) {
++      throw new AttachmentEditError('plan', '新增附件与写回方案不一致')
++    }
++
++    const files = tx.objectStore('files')
++    const added = new Map<string, FileAttachment>()
++    for (let i = 0; i < plan.addFileIds.length; i += 1) {
++      const id = plan.addFileIds[i]
++      const file = commit.newFiles[i]
++      const attachment = commit.newAttachments[i]
++      if (
++        id === undefined || file?.id !== id || attachment?.id !== id ||
++        attachment.serverId === null || attachment.serverId === ''
++      ) {
++        throw new AttachmentEditError('plan', '新增附件缺少稳定标识或上传结果')
++      }
++      if ((await files.get(id)) !== undefined) {
++        throw new AttachmentEditError('conflict', '新增附件标识与已有原件冲突')
++      }
++      added.set(id, attachment)
++    }
++
++    const oldFiles = new Map(previous.files.map((file) => [file.id, file]))
++    const messageFiles: FileAttachment[] = []
++    for (const id of plan.fileIds) {
++      const attachment = oldFiles.get(id) ?? added.get(id)
++      if (attachment === undefined) {
++        throw new AttachmentEditError('plan', '写回方案引用了未知附件')
++      }
++      messageFiles.push(attachment)
++    }
++    for (const file of commit.newFiles) {
++      await files.put(file)
++    }
++
++    const question: UserMessage = {
++      id: plan.newMessageId,
++      role: 'user',
++      content,
++      files: messageFiles,
++      createdAt: plan.createdAt,
++    }
++    const next: Session = {
++      ...appendBranch(stored, path[index - 1]?.id ?? null, [question, commit.reply]),
++      updatedAt: plan.createdAt,
++    }
++    await sessions.put(next)
++    await tx.objectStore('sessionSummaries').put(storedSummary(next))
++    await tx.done
++    return next
++  } catch (error) {
++    abortTransaction(tx)
++    throw error
++  }
++}
++
+ /** 未打开的会话也可重命名，只读取该会话，原子更新详情和列表。 */
+ export const renameSession = async (id: string, title: string): Promise<void> => {
+   const tx = (await getDB()).transaction(['sessions', 'sessionSummaries'], 'readwrite')
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 32e74a5..b3ad2fd 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -288,6 +288,28 @@ const settleInterrupted = (session: Session): Session => {
+@@ -3,9 +3,23 @@
+ import { ApiError, streamMessage } from '../api/client.js'
+ import type { ChatModel, CreateMessageRequest } from '../api/types.js'
+ import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
+-import { cancelUpload, describeUploadError, uploadAttachment, useUploads } from '../attachments.js'
++import {
++  cancelUpload,
++  describeUploadError,
++  isImage,
++  resolveMimeType,
++  uploadAttachment,
++  useUploads,
++} from '../attachments.js'
+ import { useSettings } from '../settings.js'
+ import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
++import {
++  AttachmentEditError,
++  isApplicablePlan,
++  requestAttachmentEditPlan,
++  sameAttachments,
++  type AttachmentEditAddition,
++} from './attachment-edit.js'
+ import * as db from './db.js'
+ import {
+   clearAllDrafts,
+@@ -254,13 +268,15 @@
+ }
+ 
+ /** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+-const createReply = (): AssistantMessage => {
+-  const { thinking, search } = useSettings.getState()
++const createReply = (overrides?: { id: string; createdAt: number }): AssistantMessage => {
++  const { thinking, search, route } = useSettings.getState()
++  const dsh = route === null || route.provider === 'webchat' ? undefined : route
+   return {
+-    id: createId(),
++    id: overrides?.id ?? createId(),
+     role: 'assistant',
+-    createdAt: Date.now(),
+-    model: MODEL,
++    createdAt: overrides?.createdAt ?? Date.now(),
++    model: dsh?.model ?? MODEL,
++    ...(dsh === undefined ? {} : { dsh }),
+     thinking,
+     search,
+     prefix: true,
+@@ -288,6 +304,32 @@
    }
  }
  
@@ -98,9 +1073,13 @@ index 32e74a5..b3ad2fd 100644
 +const importPendingDsh = async (): Promise<void> => {
 +  try {
 +    const response = await fetch('/webchat/api/import/pending')
-+    if (!response.ok) return
++    if (!response.ok) {
++      return
++    }
 +    const pending = (await response.json()) as Session[]
-+    if (!Array.isArray(pending) || pending.length === 0) return
++    if (!Array.isArray(pending) || pending.length === 0) {
++      return
++    }
 +    for (const session of pending) {
 +      await db.saveSession(session)
 +    }
@@ -116,7 +1095,7 @@ index 32e74a5..b3ad2fd 100644
  export const initChat = (): Promise<void> => {
    if (get().ready) {
      return Promise.resolve()
-@@ -299,6 +321,7 @@ export const initChat = (): Promise<void> => {
+@@ -299,6 +341,7 @@
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -124,3 +1103,248 @@ index 32e74a5..b3ad2fd 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
+@@ -674,6 +717,158 @@
+   return true
+ }
+ 
++/**
++ * 编辑已发送消息并修改附件。提交前先向宿主拿写回方案；非网页版直接回到官方编辑逻辑。
++ * 网页版由官方上传补齐新附件，然后在一个 IndexedDB 事务里核对快照、写新原件、新版本与摘要。
++ */
++export const editMessageWithAttachments = async (
++  sessionId: string,
++  messageId: string,
++  content: string,
++  baseFiles: FileAttachment[],
++  keepFileIds: string[],
++  additions: AttachmentEditAddition[]
++): Promise<boolean> => {
++  const busy = () =>
++    get().importingHistory || deletingSessions.has(sessionId) || getStreamController(sessionId) !== undefined
++  if (busy()) {
++    return false
++  }
++  const session = getSession(sessionId)
++  if (!session) {
++    return false
++  }
++  const path = getVisibleMessages(session)
++  const index = path.findIndex((message) => message.id === messageId)
++  const previous = path[index]
++  const text = content.trim()
++  if (previous?.role !== 'user') {
++    return false
++  }
++  if (!text && keepFileIds.length + additions.length === 0) {
++    return false
++  }
++  // 打开编辑器后原消息已被证明改过：不拿过期快照发宿主，也不上传新文件。
++  if (!sameAttachments(previous.files, baseFiles)) {
++    throw new AttachmentEditError('conflict', '原消息附件已变化')
++  }
++
++  const route = useSettings.getState().route
++  const response = await requestAttachmentEditPlan({
++    sessionId,
++    messageId,
++    baseFileIds: baseFiles.map((file) => file.id),
++    keepFileIds,
++    addFileIds: additions.map((item) => item.id),
++    route,
++  })
++  // 第三方模型：不应用附件修改、不上传、不写附件事务；文本编辑仍由官方原逻辑处理。
++  if (!response.apply) {
++    return editMessage(sessionId, messageId, content)
++  }
++  // 等待宿主期间可能切走模型、开始另一轮流或换页；此时不能执行刚拿到的方案。
++  if (busy() || !getSession(sessionId)) {
++    throw new AttachmentEditError('conflict', '会话正在变化，请稍后重试')
++  }
++  const routeNow = useSettings.getState().route
++  if (routeNow !== null && routeNow.provider !== 'webchat') {
++    throw new AttachmentEditError('conflict', '当前已切换到其他模型')
++  }
++  const { plan } = response
++  if (
++    !isApplicablePlan(plan, {
++      sessionId,
++      messageId,
++      baseFileIds: baseFiles.map((file) => file.id),
++      addFileIds: additions.map((item) => item.id),
++    })
++  ) {
++    throw new AttachmentEditError('plan', '宿主返回的写回方案不适用于当前编辑')
++  }
++
++  const newAttachments: FileAttachment[] = []
++  const newFiles: db.StoredFile[] = []
++  try {
++    for (const addition of additions) {
++      const mimeType = resolveMimeType(addition.file)
++      const image = isImage(mimeType)
++      // 复用官方上传（排队、API Key、Files API 转发与任务状态），拿到真实 serverId 后再提交事务。
++      const serverId = await uploadAttachment(
++        useSettings.getState().apiKey ?? '',
++        addition.id,
++        addition.file,
++        addition.file.name,
++        image
++      )
++      newAttachments.push({
++        id: addition.id,
++        serverId,
++        name: addition.file.name,
++        size: addition.file.size,
++        isImage: image,
++        mimeType,
++      })
++      newFiles.push({ id: addition.id, blob: addition.file })
++    }
++  } catch (error) {
++    throw new AttachmentEditError('upload', String(error))
++  } finally {
++    // 这些上传只是本次编辑提交的临时步骤，不进入输入框草稿，完成后释放内存任务。
++    for (const addition of additions) {
++      cancelUpload(addition.id)
++    }
++  }
++  if (busy() || !getSession(sessionId)) {
++    throw new AttachmentEditError('conflict', '会话正在变化，请稍后重试')
++  }
++  const routeAfterUpload = useSettings.getState().route
++  if (routeAfterUpload !== null && routeAfterUpload.provider !== 'webchat') {
++    throw new AttachmentEditError('conflict', '当前已切换到其他模型')
++  }
++
++  const reply = createReply({ id: plan.newReplyId, createdAt: plan.createdAt })
++  let next: Session
++  try {
++    next = await db.commitAttachmentEdit({
++      plan,
++      expectedFiles: baseFiles,
++      content,
++      newFiles,
++      newAttachments,
++      reply,
++    })
++  } catch (error) {
++    if (error instanceof AttachmentEditError) {
++      throw error
++    }
++    throw new AttachmentEditError('storage', String(error))
++  }
++  if (busy() || !getSession(sessionId)) {
++    return false
++  }
++
++  touchSession(sessionId)
++  set((state) => ({
++    sessionCache: { ...state.sessionCache, [sessionId]: next },
++    sessions: sortSessions(
++      state.sessions.map((summary) =>
++        summary.id === sessionId ? toSessionSummary(next) : summary
++      )
++    ),
++    sessionSaveErrors: Object.fromEntries(
++      Object.entries(state.sessionSaveErrors).filter(([id]) => id !== sessionId)
++    ),
++  }))
++  const nextPath = getVisibleMessages(next)
++  const newIndex = nextPath.findIndex((message) => message.id === plan.newMessageId)
++  const question = nextPath[newIndex]
++  if (question?.role !== 'user') {
++    throw new AttachmentEditError('storage', '写回后的消息无法找到')
++  }
++  void streamReply(sessionId, reply, { history: nextPath.slice(0, newIndex), question })
++  return true
++}
++
+ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+   if (get().importingHistory || deletingSessions.has(sessionId)) {
+     return
+@@ -1006,6 +1201,7 @@
+             safety_check: SAFETY_CHECK,
+             tools: serverTools(initial.search ?? false),
+             ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
++            ...(initial.dsh === undefined ? {} : { dsh: initial.dsh }),
+           },
+           controller.signal
+         )
+diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
+--- a/src/services/chat/types.ts
++++ b/src/services/chat/types.ts
+@@ -77,6 +77,8 @@
+   createdAt: number
+   /** 未记录模型时为 null，续写使用当前默认模型。 */
+   model: ChatModel | null
++  /** 本次回答实际走的 DSH 路由；网页版或旧消息没有此字段。 */
++  dsh?: { provider: string; model: string; effort?: string }
+   /** 请求时是否开启深度思考 */
+   thinking?: boolean
+   /** 请求时是否声明 deepseek_web_search；关闭时仍声明 deepseek_read_url */
+diff --git a/src/services/settings.ts b/src/services/settings.ts
+--- a/src/services/settings.ts
++++ b/src/services/settings.ts
+@@ -7,6 +7,9 @@
+ /** 主题偏好；默认跟随系统 */
+ export type ThemePreference = 'light' | 'dark' | 'system'
+ 
++/** DSH 的模型路由；provider 为 webchat 时仍走 DeepSeek 网页版端点。 */
++export type DshRoute = { provider: string; model: string; effort?: string }
++
+ /** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态 */
+ type Settings = {
+   apiKey: string | null
+@@ -17,6 +20,7 @@
+   thinking: boolean
+   search: boolean
+   siderCollapsed: boolean
++  route: DshRoute | null
+ }
+ 
+ const KEYS = {
+@@ -28,6 +32,7 @@
+   thinking: 'chat-demo:thinking',
+   search: 'chat-demo:search',
+   siderCollapsed: 'chat-demo:sider-collapsed',
++  route: 'chat-demo:dsh-route',
+ } as const
+ 
+ const read = (key: string) => {
+@@ -96,6 +101,27 @@
+   thinking: read(KEYS.thinking) === 'true',
+   search: read(KEYS.search) === 'true',
+   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
++  route: (() => {
++    try {
++      const saved: unknown = JSON.parse(read(KEYS.route) ?? 'null')
++      if (
++        saved !== null &&
++        typeof saved === 'object' &&
++        typeof (saved as DshRoute).provider === 'string' &&
++        typeof (saved as DshRoute).model === 'string'
++      ) {
++        const route = saved as DshRoute
++        return {
++          provider: route.provider,
++          model: route.model,
++          ...(typeof route.effort === 'string' && route.effort !== '' ? { effort: route.effort } : {}),
++        }
++      }
++    } catch {
++      // 损坏的旧值按未选择处理。
++    }
++    return null
++  })(),
+ }))
+ 
+ export const setLocale = (locale: Locale) => {
+@@ -138,3 +164,8 @@
+   write(KEYS.siderCollapsed, String(siderCollapsed))
+   useSettings.setState({ siderCollapsed })
+ }
++
++export const setDshRoute = (route: DshRoute | null) => {
++  write(KEYS.route, route === null ? null : JSON.stringify(route))
++  useSettings.setState({ route })
++}

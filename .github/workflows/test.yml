@@ -22,6 +22,7 @@ jobs:
           node --check client.js
           node --check src/protocol.js
           node --check src/webview.js
+          node --check src/edit-plan.js
           node --check src/llm-bridge.js
           node --check scripts/smoke-webview.mjs
 
@@ -29,5 +30,5 @@ jobs:
         run: node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
 
       - name: 单元测试
-        run: node --test test/protocol.test.js test/webview-guard.test.js test/dsh-import.test.js test/dsh-import-paths.test.js test/llm-bridge.test.js test/llm-fetch.test.js test/llm-tools.test.js test/llm-loop.test.js test/llm-sanitize.test.js
+        run: node --test test/protocol.test.js test/webview-guard.test.js test/dsh-import.test.js test/dsh-import-paths.test.js test/llm-bridge.test.js test/llm-fetch.test.js test/llm-tools.test.js test/llm-loop.test.js test/llm-sanitize.test.js test/edit-plan.test.js
 

@@ -18,13 +18,14 @@
 | 界面 | `client.js` | 左侧面板两个槽位（`main` + `sidebar.panellist`）与会话右键菜单贡献（`contextMenus`） |
 | 前端 | `webview/dist` | 官方 chat-demo 构建产物，随仓库分发 |
 
-上游基准：`5d5dd754ebc1948e977ddb880a9eb5aa25f37b4c`（chat-demo v0.1.1，MIT）。补丁在
-`webview/patches/0001-dsh-integration.patch`，只动请求落点、品牌字标、隐藏 API Key 输入、启动时取走导入。
+上游基准：`5d5dd754ebc1948e977ddb880a9eb5aa25f37b4c`（chat-demo v0.1.1，MIT）。累积补丁在
+`webview/patches/0001-dsh-integration.patch`：DSH 接入、模型切换、隐藏 API Key 输入，以及已发送消息的附件编辑。
+附件编辑的宿主规则在 `src/edit-plan.js`，页面 IndexedDB 代理在补丁的 `db.ts`/`store.ts`。
 
 ## 命令
 
 ```bash
-node --test test/protocol.test.js test/webview-guard.test.js test/dsh-import.test.js test/dsh-import-paths.test.js test/llm-bridge.test.js test/llm-fetch.test.js test/llm-tools.test.js test/llm-loop.test.js test/llm-sanitize.test.js
+node --test test/protocol.test.js test/webview-guard.test.js test/dsh-import.test.js test/dsh-import-paths.test.js test/llm-bridge.test.js test/llm-fetch.test.js test/llm-tools.test.js test/llm-loop.test.js test/llm-sanitize.test.js test/edit-plan.test.js
 pwsh scripts/build-webview.ps1     # 克隆上游、打补丁、构建、同步 webview/dist
 ```
 
@@ -50,4 +51,3 @@ pwsh scripts/build-webview.ps1     # 克隆上游、打补丁、构建、同步 
 - 联网检索：带 `dsh` 路由且 `tools` 里有 `deepseek_web_search` 时，SSE 先发 `server_tool_use`，检索完再发 `web_search_tool_result`（失败时是 `web_search_tool_result_error`）；读网页同理，先发 `read_link` 的调用块、抓完再发 `web_fetch_tool_result`。正文块索引排在所有工具块之后。
 - 检索/抓取都只在 `dsh` 路由下发生；网页版那条路仍由 DeepSeek 服务端执行 `deepseek_web_search`、`deepseek_read_url`，宿主不插手。
 - 极端场景：本机 DSH 在跑时执行 `python scripts/extreme-probes.py`，会打一轮超小 `max_tokens`、未知供应商、并发、内网地址、客户端提前断开、连续快问；预期全部有交代、无挂起。场景矩阵记在 `docs/tool-loop-review.md`。
-

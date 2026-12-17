@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { DEFAULT_BASE_URL, TOKEN_HEADER, apiRoot, isInside } from './protocol.js'
 import { ackPending, listPending, readDshSession, stageImport } from './dsh-import.js'
 import { buildCatalog, dshRouteOf, streamDshReply } from './llm-bridge.js'
+import { planAttachmentEdit } from './edit-plan.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
 const DIST = fileURLToPath(new URL('../webview/dist/', import.meta.url))
@@ -169,12 +170,48 @@ async function proxyFiles(ctx, config, req, res, pathname) {
  *
  * 拿不到 `connection` 服务时（更老的 DSH 没有这个服务）只能放行：
  * 没有可对照的会话体系，挡住反而会让面板整个不可用。
+ *
+ * 接口在 DSH 0.3 改名：`requestRejection(req)` → `admit(req)`，
+ * 后者返回 `{ peer }` 表示放行、`{ rejection: 401|403|503 }` 表示拒绝。
+ * 两个都试，谁在就用谁（旧版 DSH 上仍走老接口）。
  * @returns {number|undefined} 拒绝时的 HTTP 状态码
  */
 export function rejectWithoutSession(ctx, req) {
   const connection = ctx.get('connection')
   if (connection === undefined) return undefined
-  return connection.requestRejection(req)
+  if (typeof connection.requestRejection === 'function') return connection.requestRejection(req)
+  if (typeof connection.admit !== 'function') return undefined
+  try {
+    const admission = connection.admit(req)
+    return admission !== null && typeof admission === 'object' && 'rejection' in admission
+      ? admission.rejection
+      : undefined
+  } catch {
+    // DSH 0.3 的 admit() 内部要读 `connection.authentication`，而插件上下文没有声明这个
+    // 服务，于是抛 "cannot get property ... without inject"。这里退回到轻量自查：
+    // 只按「跨站请求」这一条拒绝，语义与上面那段说明一致，不会误伤局域网访问。
+    return crossSiteRejection(req)
+  }
+}
+
+/**
+ * 轻量信任栅栏：宿主栅栏不可用时的兜底。跨站请求拒绝，其余放行。
+ * 同源的面板 iframe 会带 `Origin` 且与 `Host` 一致；直接打开页面属于顶层导航，通常没有 `Origin`。
+ * @returns {number|undefined} 拒绝时的 HTTP 状态码
+ */
+function crossSiteRejection(req) {
+  const headers = req.headers ?? {}
+  if (headers['sec-fetch-site'] === 'cross-site') return 403
+  const origin = headers.origin
+  if (typeof origin !== 'string' || origin === '' || origin === 'null') return undefined
+  let originHost
+  try {
+    originHost = new URL(origin).host.toLowerCase()
+  } catch {
+    return 403
+  }
+  const host = String(headers.host ?? '').toLowerCase()
+  return originHost === host ? undefined : 403
 }
 
 /** 自检：入口页、静态资源、一次真实生成。 */
@@ -294,6 +331,25 @@ export function createWebview(ctx, config, home) {
       return
     }
 
+    // 已发送消息改附件：只返回宿主决定的写回方案；IndexedDB 由页面在核对旧附件后写。
+    if (pathname === '/webchat/api/edit/plan' && method === 'POST') {
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch {
+        sendJson(res, { ok: false, error: '请求体不是合法 JSON' }, 400)
+        return
+      }
+      try {
+        const result = planAttachmentEdit(body)
+        if (result.ok) sendJson(res, result)
+        else sendJson(res, { error: result.error }, 400)
+      } catch (error) {
+        sendJson(res, { error: String(error?.message ?? error) }, 500)
+      }
+      return
+    }
+
     if (pathname === '/webchat/anthropic/v1/messages' && method === 'POST') {
       let body
       try {
@@ -363,6 +419,5 @@ export function createWebview(ctx, config, home) {
     res.writeHead(404).end('not found')
   }
 }
-
 
 

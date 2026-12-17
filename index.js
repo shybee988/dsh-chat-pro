@@ -28,5 +28,3 @@ export function apply(ctx, config = {}) {
     handler: (req, res) => webview(req, res),
   }), 'webchat.routes')
 }
-
-
