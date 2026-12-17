@@ -42,7 +42,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/shybee988/dsh-chat-pro",
-            "commit": "a27db2c30775606eeb0aa68224490993b139f751"
+            "commit": "fa7156473e1cd3c159fd6ec149365fb39e84e7ee"
           },
           "engines": { "dsh": ">=0.2.2-rc.3" }
         }
