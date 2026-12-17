@@ -11,7 +11,8 @@
 
 ## 本仓库
 
-- **ziui1008** — DSH 插件宿主（`index.js`、`client.js`、`src/`）、模型桥（`src/llm-bridge.js`）、模型与思考档位切换器、导入链路与测试。
+- **ziui1008** — 上游 [dsh-chat-pro](https://github.com/ziui1008/dsh-chat-pro) 的作者：DSH 插件宿主（`index.js`、`client.js`、`src/`）、模型桥（`src/llm-bridge.js`）、模型与思考档位切换器、导入链路与测试。
+- **shybee988** — 衍生仓库维护者：已发送消息的附件编辑（宿主写回方案、前端补丁、单元测试与文档）。
 
 ## 许可证
 

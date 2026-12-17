@@ -2,9 +2,10 @@
 
 把 DeepSeek 官网那套对话界面搬进 DeepSeek Harness 的左侧面板，并且让它能用上 DSH 里已经配好的模型。
 
+> **先确认你装的是哪一份。** 本仓库 [shybee988/dsh-chat-pro](https://github.com/shybee988/dsh-chat-pro) 是 [ziui1008/dsh-chat-pro](https://github.com/ziui1008/dsh-chat-pro) 的衍生版本（fork），在上游基础上新增了「编辑已发送消息时移除或替换附件」及相关测试、文档。上游原仓库和 npm 上的同名包是另一份代码，没有这里的附件编辑改动；要这个功能，请按下面的「安装」用**本仓库**地址或本仓库的插件市场索引安装，要原版请去上游。
+
 <p>
-  <a href="https://www.npmjs.com/package/dsh-chat-pro"><img alt="npm" src="https://img.shields.io/npm/v/dsh-chat-pro?style=flat-square&color=2F6FEB" /></a>
-  <a href="https://github.com/ziui1008/dsh-chat-pro/actions/workflows/test.yml"><img alt="test" src="https://github.com/ziui1008/dsh-chat-pro/actions/workflows/test.yml/badge.svg" /></a>
+  <a href="https://github.com/shybee988/dsh-chat-pro/actions/workflows/test.yml"><img alt="test" src="https://github.com/shybee988/dsh-chat-pro/actions/workflows/test.yml/badge.svg" /></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-2EA043?style=flat-square" /></a>
   <a href="https://github.com/deepseek-ai/chat-demo"><img alt="upstream" src="https://img.shields.io/badge/upstream-chat--demo-555?style=flat-square" /></a>
 </p>
@@ -35,20 +36,20 @@
 ## 安装
 
 1. 打开 DSH 左侧的「插件」页，点右上角「添加插件」。
-2. 填 `dsh-chat-pro`（npm 包名）或仓库地址 `https://github.com/ziui1008/dsh-chat-pro`，点「安装」。
+2. 填本仓库地址 `https://github.com/shybee988/dsh-chat-pro`，点「安装」。
 3. 装好后点「立即启用」，左侧面板列表里会多出「网页版」。
 
-> 仓库名、包名、插件 id 都是 `dsh-chat-pro`；装过旧包（`chat-in-dsh`）的话先卸掉再装。npm 上的包只带宿主代码与构建好的前端，不含 `docs/`、`test/`、`scripts/`。
+> 仓库名、包名、插件 id 都是 `dsh-chat-pro`；装过旧包（`chat-in-dsh`）的话先卸掉再装。**请认准安装来源**：npm 上的同名包由上游发布，不是本仓库的发布，也不包含附件编辑改动；本仓库没有向 npm 发布，请用 GitHub 仓库地址或下面的索引安装。
 
 ### 从插件市场安装
 
-DSH 的市场本身不带索引，`插件 → 插件市场 → 发现` 只浏览你添加过的索引源。本仓库自带一个只收录本插件的索引：
+DSH 的市场本身不带索引，`插件 → 插件市场 → 发现` 只浏览你添加过的索引源。本仓库自带一个只收录本仓库这个版本的索引：
 
 1. `插件 → 插件市场 → 发现`，点右上角「索引源」。
-2. 填 `https://raw.githubusercontent.com/ziui1008/dsh-chat-pro/main/market/index.json`，点「添加」。
-3. 列表里出现「DeepSeek 网页版面板」，点「安装」。
+2. 填 `https://raw.githubusercontent.com/shybee988/dsh-chat-pro/main/market/index.json`，点「添加」。
+3. 列表里出现「DeepSeek 网页版面板（附件编辑版）」，点「安装」；它的主页应是 `https://github.com/shybee988/dsh-chat-pro`。
 
-索引格式是 DSH 的 format 1（`market/index.json`），安装源钉在具体 commit 上，不跟随分支漂移；改索引用 `node scripts/check-market-index.mjs` 先过一遍 DSH 自己的校验器。
+索引格式是 DSH 的 format 1（`market/index.json`），安装源钉在本仓库的具体 commit 上，不跟随分支漂移；改索引用 `node scripts/check-market-index.mjs` 先过一遍 DSH 自己的校验器。如果之前加过上游的索引，两份索引里的插件同名，请核对索引地址和主页再安装，避免装到上游版本。
 
 ## 使用
 
@@ -110,7 +111,7 @@ DSH 的市场本身不带索引，`插件 → 插件市场 → 发现` 只浏览
 ## 开发
 
 ```bash
-git clone https://github.com/ziui1008/dsh-chat-pro.git
+git clone https://github.com/shybee988/dsh-chat-pro.git
 cd dsh-chat-pro
 node --test test/protocol.test.js test/dsh-import.test.js test/llm-bridge.test.js
 ```
@@ -125,6 +126,19 @@ pwsh scripts/build-webview.ps1
 
 改了宿主代码（`index.js`、`src/`）需要重新加载插件才生效；只改 `client.js` 或 `webview/dist` 时刷新页面即可。
 
+### 上游同步与补丁维护
+
+上游开发仓库是 [ziui1008/dsh-chat-pro](https://github.com/ziui1008/dsh-chat-pro)。建议在本地克隆里加一个 `upstream` 远端（`git remote add upstream https://github.com/ziui1008/dsh-chat-pro.git`；当前工作区已经加好），之后 `git fetch upstream` 就能查看上游的更新。相对上游，本仓库新增的是附件编辑及其测试、文档。
+
+前端接缝全部集中在累积补丁 `webview/patches/0001-dsh-integration.patch`（DSH 接入和模型切换也在这里）。其中附件编辑直接落在上游 `chat-demo` 的四个文件：
+
+- `src/services/chat/attachment-edit.ts`（新增：附件编辑的规则与类型）
+- `src/services/chat/db.ts`（`commitAttachmentEdit`：核对附件快照后，用一个 IndexedDB 事务写回文件记录、消息版本和摘要）
+- `src/services/chat/store.ts`（`editMessageWithAttachments`：上传新附件，再驱动写回和重新生成）
+- `src/components/messages/UserMessage.tsx`（编辑框里的附件移除/替换/追加操作区；配套样式在 `UserMessage.module.css`）
+
+**升级上游 chat-demo 时先盯这四处。** 上游一旦改到编辑、附件上传或消息/分支写入的官方逻辑，补丁就可能需要重新对齐。做法是先把 `scripts/build-webview.ps1` 里的 `$upstream` 换到新的上游提交，再运行 `pwsh scripts/build-webview.ps1`；`git apply` 报冲突或构建失败时先检查上面的接缝。对齐后按 [附件编辑说明](docs/attachment-edit.md) 里的「已验证的页面路径」逐项复测，并提交重新生成的 `webview/dist`——不要直接改压缩产物。宿主侧的对应规则在 `src/edit-plan.js` 与 `src/webview.js` 的 `POST /webchat/api/edit/plan`。
+
 ## 目录
 
 | 路径 | 作用 |
@@ -134,13 +148,15 @@ pwsh scripts/build-webview.ps1
 | `src/llm-bridge.js` | 模型目录与 DSH 模型调用之间的翻译层 |
 | `src/dsh-import.js` | 只读解析 DSH 会话日志、暂存与确认 |
 | `src/protocol.js` | 端点根、令牌头、路径越界判断 |
+| `src/edit-plan.js` | 附件编辑的宿主写回方案 |
 | `client.js` | 左侧面板槽位与「导入到网页版」右键菜单 |
+| `webview/patches/0001-dsh-integration.patch` | 前端累积补丁：DSH 接入、模型切换与附件编辑；升级上游 chat-demo 时重点核对这里 |
 | `webview/dist` | 上游前端的构建产物（改前端请改补丁再构建，不要直接改压缩产物） |
 | `test/` | 协议、导入、模型桥、检索/抓取与附件编辑规则的单元测试 |
 
 ## 致谢
 
-界面与请求逻辑来自 [chat-demo](https://github.com/deepseek-ai/chat-demo)（MIT，Copyright (c) 2026 DeepSeek），宿主接口来自 DeepSeek Harness。完整署名与许可证说明见 [CONTRIBUTORS.md](CONTRIBUTORS.md) 与 [NOTICE](NOTICE)。
+界面与请求逻辑来自 [chat-demo](https://github.com/deepseek-ai/chat-demo)（MIT，Copyright (c) 2026 DeepSeek），宿主插件与模型桥基于 [ziui1008/dsh-chat-pro](https://github.com/ziui1008/dsh-chat-pro)（MIT），宿主接口来自 DeepSeek Harness。完整署名与许可证说明见 [CONTRIBUTORS.md](CONTRIBUTORS.md) 与 [NOTICE](NOTICE)。
 
 ## 许可
 

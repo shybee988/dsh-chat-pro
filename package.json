@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ziui1008/dsh-chat-pro.git"
+    "url": "git+https://github.com/shybee988/dsh-chat-pro.git"
   },
-  "homepage": "https://github.com/ziui1008/dsh-chat-pro#readme",
+  "homepage": "https://github.com/shybee988/dsh-chat-pro#readme",
   "bugs": {
-    "url": "https://github.com/ziui1008/dsh-chat-pro/issues"
+    "url": "https://github.com/shybee988/dsh-chat-pro/issues"
   },
   "keywords": [
     "deepseek",

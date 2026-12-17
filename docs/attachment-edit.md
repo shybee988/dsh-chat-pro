@@ -33,6 +33,17 @@
 - 前端接缝：`webview/patches/0001-dsh-integration.patch` 中的 `attachment-edit.ts`、`db.ts` 的 `commitAttachmentEdit`、`store.ts` 的 `editMessageWithAttachments` 和 `UserMessage.tsx` 的附件操作区。补丁由 `scripts/build-webview.ps1` 应用到上游源码并构建进 `webview/dist`。
 - 单元测试：`test/edit-plan.test.js`。
 
+## 上游同步（维护重点）
+
+前端接缝全部落在累积补丁 `webview/patches/0001-dsh-integration.patch` 里，其中附件编辑直接依赖上游 `chat-demo` 的四处：
+
+- `src/services/chat/attachment-edit.ts`：新增的附件编辑规则与类型；
+- `src/services/chat/db.ts`：`commitAttachmentEdit`，校验原附件快照后，在一个 IndexedDB 事务里写回新文件记录、消息版本和摘要；
+- `src/services/chat/store.ts`：`editMessageWithAttachments`，驱动上传新附件、写回和重新生成；
+- `src/components/messages/UserMessage.tsx`：编辑框里的附件移除/替换/追加操作区（配套样式在 `UserMessage.module.css`）。
+
+上游 `chat-demo` 一旦改到编辑、附件上传或消息分支写入相关逻辑，这个补丁就可能需要重新对齐，这是后续维护最需要盯的地方。升级时把 `scripts/build-webview.ps1` 的 `$upstream` 换到新提交再构建；`git apply` 冲突或构建失败先检查上面四处，不要直接改 `webview/dist` 的压缩产物。对齐后按下方「已验证的页面路径」逐项复测，再提交重新生成的前端产物。
+
 ## 已验证的页面路径
 
 以下通过真实 DSH 面板的页面脚本完成，不是只测纯函数：

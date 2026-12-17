@@ -5,7 +5,7 @@ const require = createRequire('D:/Program Data/DSH/resources/app/dsh/node_module
 const { parseMarketIndex, marketInstallTarget } = require('@deepseek-ai/dsh-plugin-market-index')
 
 const file = process.argv[2] ?? 'market/index.json'
-const url = 'https://raw.githubusercontent.com/ziui1008/dsh-chat-pro/main/market/index.json'
+const url = 'https://raw.githubusercontent.com/shybee988/dsh-chat-pro/main/market/index.json'
 const index = parseMarketIndex(JSON.parse(readFileSync(file, 'utf8')), url)
 const plugin = index.plugins[0]
 console.log('format', index.format, '| plugins', index.plugins.length)

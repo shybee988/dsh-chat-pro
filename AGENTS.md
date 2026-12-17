@@ -6,6 +6,8 @@
 
 一个 DeepSeek Harness 插件：在左侧面板托管 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的构建产物，并用 DSH 的账户凭据替浏览器转发请求。
 
+本仓库是 [ziui1008/dsh-chat-pro](https://github.com/ziui1008/dsh-chat-pro) 的衍生版本（fork），相对上游新增了已发送消息的附件编辑。安装与安装源统一指向本仓库 `https://github.com/shybee988/dsh-chat-pro`；上游只用于署名、查看差异与同步，不要把安装入口改回上游。
+
 ## 结构
 
 | 块 | 文件 | 作用 |
@@ -21,6 +23,8 @@
 上游基准：`5d5dd754ebc1948e977ddb880a9eb5aa25f37b4c`（chat-demo v0.1.1，MIT）。累积补丁在
 `webview/patches/0001-dsh-integration.patch`：DSH 接入、模型切换、隐藏 API Key 输入，以及已发送消息的附件编辑。
 附件编辑的宿主规则在 `src/edit-plan.js`，页面 IndexedDB 代理在补丁的 `db.ts`/`store.ts`。
+
+**维护重点（上游耦合）**：前端接缝全部落在 `webview/patches/0001-dsh-integration.patch`。其中附件编辑依赖上游 chat-demo 的 `src/services/chat/attachment-edit.ts`（新增）、`src/services/chat/db.ts`（`commitAttachmentEdit`）、`src/services/chat/store.ts`（`editMessageWithAttachments`）、`src/components/messages/UserMessage.tsx`（编辑框附件操作区；配套样式在 `UserMessage.module.css`）。上游一旦改到编辑、附件上传或消息分支写入，补丁就需要重新对齐：升级时先把 `scripts/build-webview.ps1` 的 `$upstream` 改到新提交，再重新构建；`git apply` 冲突先查这四处，并按 `docs/attachment-edit.md` 的「已验证的页面路径」复测，不要直接改 `webview/dist` 的压缩产物。
 
 ## 命令
 
